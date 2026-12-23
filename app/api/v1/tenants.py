@@ -1,4 +1,4 @@
-from pathlib import Path
+﻿from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
 from sqlalchemy.orm import Session
@@ -25,7 +25,7 @@ def check_subdomain_availability(
     return {
         "slug": clean,
         "available": True,
-        "message": f"Subdomain {clean}.kioshub.id tersedia!",
+        "message": f"Subdomain {clean}.kioshub.my.id tersedia!",
     }
 
 

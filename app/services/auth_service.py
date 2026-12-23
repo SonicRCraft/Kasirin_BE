@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+﻿from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import re
 import secrets
@@ -60,7 +60,7 @@ def validate_custom_subdomain(
         stmt = stmt.where(Tenant.id != exclude_tenant_id)
     exists = db.execute(stmt).first()
     if exists:
-        return clean, f"Subdomain '{clean}.kioshub.id' sudah digunakan oleh toko lain."
+        return clean, f"Subdomain '{clean}.kioshub.my.id' sudah digunakan oleh toko lain."
     return clean, None
 
 

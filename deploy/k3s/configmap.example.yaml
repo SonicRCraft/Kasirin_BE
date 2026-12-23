@@ -1,4 +1,4 @@
-apiVersion: v1
+﻿apiVersion: v1
 kind: ConfigMap
 metadata:
   name: kioshub-backend-config
@@ -19,5 +19,5 @@ data:
   REFRESH_TOKEN_EXPIRE_DAYS: "30"
   SUPERADMIN_EMAIL: "admin@kioshub.id"
   SUPERADMIN_USERNAME: "superadmin"
-  CORS_ORIGINS: "https://kioshub.example.com,https://app.kioshub.example.com"
+  CORS_ORIGINS: "https://kioshub.my.id,https://app.kioshub.my.id"
   CORS_ORIGIN_REGEX: "^https://([a-z0-9-]+\\.)?kioshub\\.example\\.com$"
