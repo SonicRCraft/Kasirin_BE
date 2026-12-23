@@ -98,14 +98,6 @@ def create_user(
     ctx: CurrentUserContext = Depends(require_permission("user.manage")),
     db: Session = Depends(get_db),
 ) -> UserItemResponse:
-    if ctx.subscription.status == "trialing":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={
-                "code": "TRIAL_CANNOT_ADD_USER",
-                "message": "Akun Free Trial tidak dapat menambah user/kasir baru. Silakan beli Paket Reguler atau Premium terlebih dahulu di menu Paket & Add-On.",
-            },
-        )
     quota = get_tenant_seat_quota(db, ctx.tenant.id)
 
     if payload.role_code == "admin_gudang" and quota.plan.code != "premium":
@@ -118,14 +110,20 @@ def create_user(
         )
 
     if quota.active_users >= quota.effective_max_users:
+        limit_msg = (
+            f"Kuota user aktif Free Trial sudah penuh ({quota.active_users}/{quota.effective_max_users}). "
+            "Beli Paket Reguler atau Premium untuk menambah lebih banyak user."
+            if ctx.subscription.status == "trialing"
+            else (
+                f"Kuota user aktif sudah penuh ({quota.active_users}/{quota.effective_max_users}). "
+                "Beli Add-On User atau nonaktifkan akun lama."
+            )
+        )
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail={
                 "code": "USER_LIMIT_REACHED",
-                "message": (
-                    f"Kuota user aktif sudah penuh ({quota.active_users}/{quota.effective_max_users}). "
-                    "Beli Add-On User atau nonaktifkan akun lama."
-                ),
+                "message": limit_msg,
                 "active_users": quota.active_users,
                 "effective_max_users": quota.effective_max_users,
             },
@@ -216,11 +214,16 @@ def update_user(
 
     if payload.is_active is True and not user.is_active:
         if quota.active_users >= quota.effective_max_users:
+            reactivate_msg = (
+                "Kuota user aktif Free Trial sudah penuh (maksimal 3 user). Beli Paket Reguler atau Premium untuk menambah slot user."
+                if ctx.subscription.status == "trialing"
+                else "Kuota user aktif penuh. Beli Add-On User terlebih dahulu."
+            )
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail={
                     "code": "USER_LIMIT_REACHED",
-                    "message": "Kuota user aktif penuh. Beli Add-On User terlebih dahulu.",
+                    "message": reactivate_msg,
                 },
             )
 

@@ -53,7 +53,19 @@ def login(
     db: Session = Depends(get_db),
 ) -> AuthResponse:
     device = request.headers.get("user-agent")
-    return login_user(db, payload, device_info=device)
+    origin = (request.headers.get("origin") or "").lower()
+    host = (
+        (request.headers.get("x-forwarded-host") or request.headers.get("host") or "")
+        .lower()
+        .split(":")[0]
+    )
+    is_app_admin_host = "app.kioshub.my.id" in origin or host == "app.kioshub.my.id"
+    return login_user(
+        db,
+        payload,
+        device_info=device,
+        require_superadmin_only=is_app_admin_host,
+    )
 
 
 @router.post(

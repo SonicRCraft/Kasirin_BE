@@ -389,7 +389,7 @@ async def submit_manual_payment(
     db: Session = Depends(get_db),
 ) -> InvoiceItemResponse:
     """Submit transfer proof for initial/pending invoice. Keeps subscription locked until SuperAdmin approves."""
-    if ctx.role.code != "owner":
+    if ctx.role.code not in ("owner", "superadmin"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail={"code": "FORBIDDEN", "message": "Hanya Pemilik Toko (Owner) yang dapat mengirim bukti pembayaran."},

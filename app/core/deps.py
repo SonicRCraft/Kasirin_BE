@@ -14,6 +14,7 @@ from app.models.auth import Permission, Role, RolePermission, Tenant, User
 from app.models.subscription import SubscriptionPlan, TenantAddon, TenantSubscription
 
 bearer_scheme = HTTPBearer(auto_error=False)
+TRIAL_MAX_USERS = 3
 
 
 @dataclass
@@ -73,6 +74,8 @@ def get_tenant_subscription_and_plan(
 
 def ensure_active_subscription(ctx: CurrentUserContext) -> None:
     """Block access to main app endpoints if tenant trial/paid subscription is not active."""
+    if ctx.role.code == "superadmin":
+        return
     sub = ctx.subscription
     now = datetime.now(timezone.utc)
     if sub.status == "pending_payment":
@@ -95,9 +98,10 @@ def ensure_active_subscription(ctx: CurrentUserContext) -> None:
 
 
 def get_tenant_seat_quota(db: Session, tenant_id: uuid.UUID) -> SeatQuotaInfo:
-    """Compute effective user seat limit = plan.max_users + SUM(active extra_user addons)."""
+    """Compute effective user seat limit = plan.max_users + SUM(active extra_user addons), capped at TRIAL_MAX_USERS during Free Trial."""
     subscription, plan = get_tenant_subscription_and_plan(db, tenant_id)
     now = datetime.now(timezone.utc)
+    is_trial = subscription.status == "trialing"
 
     addon_sum = db.execute(
         select(func.coalesce(func.sum(TenantAddon.quantity), 0)).where(
@@ -116,8 +120,8 @@ def get_tenant_seat_quota(db: Session, tenant_id: uuid.UUID) -> SeatQuotaInfo:
         )
     ).scalar_one()
 
-    base_max = int(plan.max_users)
-    addon_int = int(addon_sum or 0)
+    base_max = TRIAL_MAX_USERS if is_trial else int(plan.max_users)
+    addon_int = 0 if is_trial else int(addon_sum or 0)
     effective_max = base_max + addon_int
     active_int = int(active_users or 0)
 
@@ -218,6 +222,8 @@ def require_billing_access(
     ctx: CurrentUserContext = Depends(get_current_user),
 ) -> CurrentUserContext:
     """Allow Owner/billing manager to access subscription renewal even if expired (not pending_payment)."""
+    if ctx.role.code == "superadmin":
+        return ctx
     if ctx.subscription.status == "pending_payment":
         raise HTTPException(
             status_code=status.HTTP_402_PAYMENT_REQUIRED,
@@ -241,6 +247,8 @@ def require_permission(permission_code: str):
     """Dependency factory enforcing active subscription and RBAC permission."""
 
     def _checker(ctx: CurrentUserContext = Depends(get_current_user)) -> CurrentUserContext:
+        if ctx.role.code == "superadmin":
+            return ctx
         ensure_active_subscription(ctx)
         if permission_code not in ctx.permissions:
             raise HTTPException(
@@ -257,6 +265,8 @@ def require_permission(permission_code: str):
 
 def require_premium(ctx: CurrentUserContext = Depends(get_current_user)) -> CurrentUserContext:
     """Ensure the tenant has an active Premium plan."""
+    if ctx.role.code == "superadmin":
+        return ctx
     ensure_active_subscription(ctx)
     if ctx.plan.code != "premium":
         raise HTTPException(

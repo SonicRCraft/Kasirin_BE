@@ -148,6 +148,30 @@ def seed_core_data(db: Session) -> dict[str, int]:
         for perm in existing_perms.values():
             db.add(RolePermission(role_id=sa_role.id, permission_id=perm.id))
 
+    hq_roles_spec = [
+        ("owner", "Pemilik Toko", "Akses penuh pemilik toko", True),
+        ("kasir", "Kasir", "Akses kasir POS dan cetak struk", True),
+        ("admin_gudang", "Admin Gudang", "Akses stok, supplier & EOQ/ROP (Premium)", True),
+    ]
+    for r_code, r_name, r_desc, r_sys in hq_roles_spec:
+        hq_role = db.execute(
+            select(Role).where(Role.tenant_id == hq_tenant.id, Role.code == r_code)
+        ).scalar_one_or_none()
+        if not hq_role:
+            hq_role = Role(
+                tenant_id=hq_tenant.id,
+                code=r_code,
+                role_name=r_name,
+                description=r_desc,
+                is_system=r_sys,
+            )
+            db.add(hq_role)
+            db.flush()
+            for perm_code in ROLE_PERMISSION_MAP[r_code]:
+                perm = existing_perms.get(perm_code)
+                if perm:
+                    db.add(RolePermission(role_id=hq_role.id, permission_id=perm.id))
+
     prem_plan = db.execute(select(SubscriptionPlan).where(SubscriptionPlan.code == "premium")).scalar_one_or_none()
     if prem_plan:
         hq_sub = db.execute(

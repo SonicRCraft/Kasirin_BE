@@ -407,6 +407,7 @@ def login_user(
     db: Session,
     payload: LoginRequest,
     device_info: str | None = None,
+    require_superadmin_only: bool = False,
 ) -> AuthResponse:
     """Authenticate user (intentionally NOT recorded in audit_logs)."""
     ident = payload.identifier.strip().lower()
@@ -443,6 +444,14 @@ def login_user(
         )
 
     user, tenant, role = matched
+    if require_superadmin_only and role.code != "superadmin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "SUPERADMIN_HOST_ONLY",
+                "message": f"Domain app.kioshub.my.id hanya dapat diakses oleh SuperAdmin. Silakan masuk melalui alamat toko Anda ({tenant.slug}.kioshub.my.id).",
+            },
+        )
     if not user.is_active or not tenant.is_active:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
