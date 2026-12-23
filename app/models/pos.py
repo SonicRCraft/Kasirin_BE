@@ -147,6 +147,9 @@ class Transaction(Base):
     cashier_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
     )
+    shift_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("cashier_shifts.id", ondelete="SET NULL"), nullable=True
+    )
     invoice_number: Mapped[str] = mapped_column(String(60), nullable=False)
     client_tx_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
     subtotal: Mapped[Decimal] = mapped_column(Numeric(15, 2), nullable=False)

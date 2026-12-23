@@ -1,4 +1,4 @@
-"""End-to-end verification script for Kasirin Phase 3 (PWA Offline POS Idempotency & Batch Sync)."""
+"""End-to-end verification script for KiosHub Phase 3 (PWA Offline POS Idempotency & Batch Sync)."""
 
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -20,7 +20,7 @@ from app.models.auth import Tenant  # noqa: E402
 
 def main() -> None:
     suffix = uuid.uuid4().hex[:6]
-    owner_email = f"owner3_{suffix}@kasirin-test.id"
+    owner_email = f"owner3_{suffix}@kioshub-test.id"
     created_tenant_id: str | None = None
     minio_keys_to_clean: list[str] = []
 

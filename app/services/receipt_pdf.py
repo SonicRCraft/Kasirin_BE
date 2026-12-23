@@ -89,7 +89,7 @@ def generate_receipt_pdf_bytes(
 
     footer = tenant.receipt_footer or "Terima kasih sudah berbelanja"
     draw_center(footer, "Helvetica-Oblique", 8, 4.2)
-    draw_center("Powered by Kasirin", "Helvetica", 6.8, 3.5)
+    draw_center("Powered by KiosHub", "Helvetica", 6.8, 3.5)
 
     c.showPage()
     c.save()

@@ -79,6 +79,8 @@ class UpgradePlanRequest(BaseModel):
     target_plan_code: Literal["biasa", "premium"]
     payment_method: Literal["bank_transfer", "qris", "va"] = "bank_transfer"
     auto_activate: bool = True
+    desired_subdomain: str | None = Field(default=None, max_length=60)
+    extra_users: int = Field(default=0, ge=0, le=50)
 
 
 class AddonItemResponse(BaseModel):

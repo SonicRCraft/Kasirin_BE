@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+﻿from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import uuid
 
@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.models.auth import Tenant, User
 from app.models.pos import Product, Transaction, TransactionItem
+from app.models.shift_kasbon import CashierShift, KasbonPayment, KasbonRecord
 from app.schemas.pos import CheckoutRequest
 from app.services.audit_service import record_audit_log
 from app.services.inventory_service import (
@@ -63,6 +64,15 @@ def process_pos_checkout(
         ).scalar_one_or_none()
         if existing_tx:
             return existing_tx, list(existing_tx.items), True
+
+    if payload.payment_method == "kasbon" and not (payload.customer_name and payload.customer_name.strip()):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "code": "KASBON_CUSTOMER_REQUIRED",
+                "message": "Nama pelanggan wajib diisi untuk transaksi Kasbon.",
+            },
+        )
 
     tx_time = payload.transacted_at or datetime.now(timezone.utc)
     if tx_time.tzinfo is None:
@@ -157,13 +167,33 @@ def process_pos_checkout(
             },
         )
 
-    amount_paid = payload.amount_paid if payload.payment_method == "cash" else max(payload.amount_paid, total_amount)
-    change_amount = max(Decimal("0.00"), amount_paid - total_amount)
+    if payload.payment_method == "cash":
+        amount_paid = payload.amount_paid
+        change_amount = max(Decimal("0.00"), amount_paid - total_amount)
+    elif payload.payment_method == "kasbon":
+        amount_paid = min(max(Decimal("0.00"), payload.amount_paid), total_amount)
+        change_amount = Decimal("0.00")
+    else:
+        amount_paid = max(payload.amount_paid, total_amount)
+        change_amount = max(Decimal("0.00"), amount_paid - total_amount)
+
+    active_shift = db.execute(
+        select(CashierShift)
+        .where(
+            CashierShift.tenant_id == tenant.id,
+            CashierShift.cashier_id == cashier.id,
+            CashierShift.status == "open",
+        )
+        .order_by(CashierShift.opened_at.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+
     invoice_number = _generate_invoice_number(db, tenant.id, tx_time)
 
     tx = Transaction(
         tenant_id=tenant.id,
         cashier_id=cashier.id,
+        shift_id=active_shift.id if active_shift else None,
         invoice_number=invoice_number,
         client_tx_id=payload.client_tx_id,
         subtotal=subtotal,
@@ -183,6 +213,39 @@ def process_pos_checkout(
     for ti in tx_items:
         ti.transaction_id = tx.id
         db.add(ti)
+
+    if payload.payment_method == "kasbon":
+        remaining_kasbon = total_amount - amount_paid
+        if remaining_kasbon > Decimal("0.00"):
+            kasbon_status = "partial" if amount_paid > Decimal("0.00") else "unpaid"
+            kasbon = KasbonRecord(
+                tenant_id=tenant.id,
+                transaction_id=tx.id,
+                customer_name=payload.customer_name.strip(),  # type: ignore[union-attr]
+                customer_phone=payload.customer_phone.strip() if payload.customer_phone else None,
+                total_amount=total_amount,
+                paid_amount=amount_paid,
+                remaining_amount=remaining_kasbon,
+                status=kasbon_status,
+                due_date=payload.due_date,
+                notes=payload.notes,
+                created_by=cashier.id,
+            )
+            db.add(kasbon)
+            db.flush()
+
+            if amount_paid > Decimal("0.00"):
+                db.add(
+                    KasbonPayment(
+                        tenant_id=tenant.id,
+                        kasbon_id=kasbon.id,
+                        shift_id=tx.shift_id,
+                        amount=amount_paid,
+                        payment_method="cash",
+                        received_by=cashier.id,
+                        notes=f"DP Tunai transaksi {invoice_number}",
+                    )
+                )
 
     for pid, total_qty in qty_by_product.items():
         before, after = stock_snapshots[pid]
@@ -223,6 +286,7 @@ def process_pos_checkout(
             "invoice_number": invoice_number,
             "total_amount": float(total_amount),
             "payment_method": payload.payment_method,
+            "shift_id": str(tx.shift_id) if tx.shift_id else None,
             "item_count": sum(qty_by_product.values()),
             "offline_synced": is_offline_sync,
             "client_tx_id": payload.client_tx_id,
@@ -254,7 +318,7 @@ def void_pos_transaction(
     is_premium: bool = False,
     ip_address: str | None = None,
 ) -> Transaction:
-    """Void a paid transaction, restore stock, record movement, sync alert, and log audit."""
+    """Void a paid transaction, restore stock, void linked kasbon, record movement & audit."""
     tx = db.execute(
         select(Transaction).where(
             Transaction.id == tx_id,
@@ -306,6 +370,17 @@ def void_pos_transaction(
         if is_premium:
             cfg = ensure_inventory_config(db, tenant_id, prod.id)
             sync_product_stock_alert(db, tenant_id, prod, cfg)
+
+    linked_kasbon = db.execute(
+        select(KasbonRecord).where(
+            KasbonRecord.tenant_id == tenant_id,
+            KasbonRecord.transaction_id == tx.id,
+        )
+    ).scalar_one_or_none()
+    if linked_kasbon and linked_kasbon.status != "voided":
+        linked_kasbon.status = "voided"
+        linked_kasbon.remaining_amount = Decimal("0.00")
+        db.add(linked_kasbon)
 
     tx.status = "voided"
     tx.voided_at = datetime.now(timezone.utc)

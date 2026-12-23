@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.deps import CurrentUserContext, get_current_user
+from app.core.rate_limit import rate_limit
 from app.schemas.auth import (
     AuthResponse,
     LoginRequest,
@@ -24,7 +25,12 @@ from app.services.auth_service import (
 router = APIRouter()
 
 
-@router.post("/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/register",
+    response_model=AuthResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit(8, 60, "auth_register"))],
+)
 def register(
     payload: RegisterRequest,
     request: Request,
@@ -36,7 +42,11 @@ def register(
     )
 
 
-@router.post("/login", response_model=AuthResponse)
+@router.post(
+    "/login",
+    response_model=AuthResponse,
+    dependencies=[Depends(rate_limit(15, 60, "auth_login"))],
+)
 def login(
     payload: LoginRequest,
     request: Request,
@@ -46,7 +56,11 @@ def login(
     return login_user(db, payload, device_info=device)
 
 
-@router.post("/refresh", response_model=TokenPairResponse)
+@router.post(
+    "/refresh",
+    response_model=TokenPairResponse,
+    dependencies=[Depends(rate_limit(30, 60, "auth_refresh"))],
+)
 def refresh(
     payload: RefreshRequest,
     request: Request,

@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -9,9 +9,25 @@ from app.core.minio_client import minio_storage
 from app.schemas.auth import TenantSummary
 from app.schemas.tenant_user import TenantProfileUpdate
 from app.services.audit_service import extract_client_ip, record_audit_log
-from app.services.auth_service import build_media_proxy_url
+from app.services.auth_service import build_media_proxy_url, validate_custom_subdomain
 
 router = APIRouter()
+
+@router.get("/check-subdomain")
+def check_subdomain_availability(
+    slug: str = Query(..., min_length=1, max_length=60),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Check whether a custom store subdomain is valid and available."""
+    clean, err = validate_custom_subdomain(db, slug)
+    if err:
+        return {"slug": clean, "available": False, "message": err}
+    return {
+        "slug": clean,
+        "available": True,
+        "message": f"Subdomain {clean}.kioshub.id tersedia!",
+    }
+
 
 ALLOWED_IMAGE_TYPES = {
     "image/jpeg": ".jpg",

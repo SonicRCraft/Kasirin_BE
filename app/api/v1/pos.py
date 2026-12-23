@@ -1,4 +1,4 @@
-import hashlib
+﻿import hashlib
 import hmac
 import time
 import uuid
@@ -34,7 +34,7 @@ def sign_media_key(object_key: str, expires_in_seconds: int = 86400) -> str:
     """Create a short HMAC signature query string for secure private media proxy access."""
     exp = int(time.time()) + expires_in_seconds
     msg = f"{object_key}:{exp}".encode("utf-8")
-    sig = hmac.new(settings.JWT_SECRET_KEY.encode("utf-8"), msg, hashlib.sha256).hexdigest()
+    sig = hmac.new(settings.effective_media_secret.encode("utf-8"), msg, hashlib.sha256).hexdigest()
     return f"{settings.API_V1_PREFIX}/media/object?key={object_key}&exp={exp}&sig={sig}"
 
 
@@ -50,6 +50,7 @@ def _to_tx_response(
         client_tx_id=tx.client_tx_id,
         cashier_id=tx.cashier_id,
         cashier_name=cashier_name,
+        shift_id=tx.shift_id,
         subtotal=float(tx.subtotal),
         discount_amount=float(tx.discount_amount),
         tax_amount=float(tx.tax_amount),

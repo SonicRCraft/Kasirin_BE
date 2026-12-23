@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: kioshub-backend
+  namespace: kioshub
+  labels:
+    app: kioshub-backend
+spec:
+  type: ClusterIP
+  selector:
+    app: kioshub-backend
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000

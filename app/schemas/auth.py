@@ -15,6 +15,9 @@ class RegisterRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=6, max_length=128)
     plan_code: Literal["biasa", "premium"] = "biasa"
+    registration_mode: Literal["trial", "paid"] = "trial"
+    subdomain: str | None = Field(default=None, max_length=60)
+    extra_users: int = Field(default=0, ge=0, le=50)
 
 
 class LoginRequest(BaseModel):
@@ -79,6 +82,9 @@ class MeResponse(BaseModel):
     plan: PlanSummary
     subscription_status: str
     subscription_ends_at: datetime
+    pending_invoice_id: uuid.UUID | None = None
+    pending_invoice_number: str | None = None
+    pending_amount: float | None = None
 
 
 class AuthResponse(BaseModel):

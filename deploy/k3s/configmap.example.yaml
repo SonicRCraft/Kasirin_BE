@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kioshub-backend-config
+  namespace: kioshub
+data:
+  APP_NAME: "KiosHub API"
+  APP_ENV: "production"
+  API_V1_PREFIX: "/api/v1"
+  DATABASE_HOST: "REPLACE_WITH_DB_HOST"
+  DATABASE_PORT: "5432"
+  DATABASE_NAME: "kioshub"
+  DATABASE_USER: "kioshub"
+  MINIO_URL: "minio.minio.svc.cluster.local:9000"
+  MINIO_BUCKET_NAME: "kioshub"
+  MINIO_SECURE: "False"
+  JWT_ALGORITHM: "HS256"
+  ACCESS_TOKEN_EXPIRE_MINUTES: "60"
+  REFRESH_TOKEN_EXPIRE_DAYS: "30"
+  SUPERADMIN_EMAIL: "admin@kioshub.id"
+  SUPERADMIN_USERNAME: "superadmin"
+  CORS_ORIGINS: "https://kioshub.example.com,https://app.kioshub.example.com"
+  CORS_ORIGIN_REGEX: "^https://([a-z0-9-]+\\.)?kioshub\\.example\\.com$"

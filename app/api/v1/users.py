@@ -98,6 +98,14 @@ def create_user(
     ctx: CurrentUserContext = Depends(require_permission("user.manage")),
     db: Session = Depends(get_db),
 ) -> UserItemResponse:
+    if ctx.subscription.status == "trialing":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "TRIAL_CANNOT_ADD_USER",
+                "message": "Akun Free Trial tidak dapat menambah user/kasir baru. Silakan beli Paket Reguler atau Premium terlebih dahulu di menu Paket & Add-On.",
+            },
+        )
     quota = get_tenant_seat_quota(db, ctx.tenant.id)
 
     if payload.role_code == "admin_gudang" and quota.plan.code != "premium":

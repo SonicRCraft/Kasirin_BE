@@ -1,4 +1,4 @@
-"""End-to-end verification script for Kasirin Phase 1 MVP against live PostgreSQL & MinIO."""
+"""End-to-end verification script for KiosHub Phase 1 MVP against live PostgreSQL & MinIO."""
 
 from pathlib import Path
 import sys
@@ -26,7 +26,7 @@ SAMPLE_PNG = (
 
 def main() -> None:
     suffix = uuid.uuid4().hex[:6]
-    test_email = f"verify_{suffix}@kasirin-test.id"
+    test_email = f"verify_{suffix}@kioshub-test.id"
     created_tenant_id: str | None = None
     minio_keys_to_clean: list[str] = []
 
@@ -119,7 +119,7 @@ def main() -> None:
                     "/api/v1/users",
                     json={
                         "username": f"kasir{idx}_{suffix}",
-                        "email": f"kasir{idx}_{suffix}@kasirin-test.id",
+                        "email": f"kasir{idx}_{suffix}@kioshub-test.id",
                         "full_name": f"Kasir {idx}",
                         "password": "password123",
                         "role_code": "kasir",
@@ -133,7 +133,7 @@ def main() -> None:
                 "/api/v1/users",
                 json={
                     "username": f"kasir6_{suffix}",
-                    "email": f"kasir6_{suffix}@kasirin-test.id",
+                    "email": f"kasir6_{suffix}@kioshub-test.id",
                     "full_name": "Kasir 6",
                     "password": "password123",
                     "role_code": "kasir",
@@ -158,7 +158,7 @@ def main() -> None:
                 "/api/v1/users",
                 json={
                     "username": f"kasir6_{suffix}",
-                    "email": f"kasir6_{suffix}@kasirin-test.id",
+                    "email": f"kasir6_{suffix}@kioshub-test.id",
                     "full_name": "Kasir 6",
                     "password": "password123",
                     "role_code": "kasir",

@@ -71,6 +71,29 @@ def get_tenant_subscription_and_plan(
     return row[0], row[1]
 
 
+def ensure_active_subscription(ctx: CurrentUserContext) -> None:
+    """Block access to main app endpoints if tenant trial/paid subscription is not active."""
+    sub = ctx.subscription
+    now = datetime.now(timezone.utc)
+    if sub.status == "pending_payment":
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail={
+                "code": "PAYMENT_REQUIRED",
+                "message": "Akun toko Anda belum aktif karena pembayaran paket belum diselesaikan. Silakan selesaikan pembayaran terlebih dahulu.",
+            },
+        )
+    ends_at = sub.ends_at if sub.ends_at.tzinfo else sub.ends_at.replace(tzinfo=timezone.utc)
+    if sub.status not in ("trialing", "active") or ends_at <= now:
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail={
+                "code": "SUBSCRIPTION_EXPIRED",
+                "message": "Masa uji coba atau langganan toko Anda telah berakhir. Silakan pilih atau perpanjang paket di halaman utama KiosHub.",
+            },
+        )
+
+
 def get_tenant_seat_quota(db: Session, tenant_id: uuid.UUID) -> SeatQuotaInfo:
     """Compute effective user seat limit = plan.max_users + SUM(active extra_user addons)."""
     subscription, plan = get_tenant_subscription_and_plan(db, tenant_id)
@@ -191,10 +214,34 @@ def get_current_user(
     )
 
 
+def require_billing_access(
+    ctx: CurrentUserContext = Depends(get_current_user),
+) -> CurrentUserContext:
+    """Allow Owner/billing manager to access subscription renewal even if expired (not pending_payment)."""
+    if ctx.subscription.status == "pending_payment":
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail={
+                "code": "PAYMENT_REQUIRED",
+                "message": "Pembayaran paket awal belum diselesaikan.",
+            },
+        )
+    if "billing.manage" not in ctx.permissions:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "FORBIDDEN",
+                "message": "Hanya Pemilik Toko (Owner) yang dapat mengelola paket langganan.",
+            },
+        )
+    return ctx
+
+
 def require_permission(permission_code: str):
-    """Dependency factory enforcing RBAC permission."""
+    """Dependency factory enforcing active subscription and RBAC permission."""
 
     def _checker(ctx: CurrentUserContext = Depends(get_current_user)) -> CurrentUserContext:
+        ensure_active_subscription(ctx)
         if permission_code not in ctx.permissions:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -209,7 +256,8 @@ def require_permission(permission_code: str):
 
 
 def require_premium(ctx: CurrentUserContext = Depends(get_current_user)) -> CurrentUserContext:
-    """Ensure the tenant is currently on the Premium plan."""
+    """Ensure the tenant has an active Premium plan."""
+    ensure_active_subscription(ctx)
     if ctx.plan.code != "premium":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -224,13 +272,29 @@ def require_premium(ctx: CurrentUserContext = Depends(get_current_user)) -> Curr
 def require_owner_or_superadmin(
     ctx: CurrentUserContext = Depends(get_current_user),
 ) -> CurrentUserContext:
-    """Ensure only Owner or SuperAdmin can inspect audit logs."""
+    """Ensure active subscription and only Owner or SuperAdmin can inspect audit logs."""
+    ensure_active_subscription(ctx)
     if ctx.role.code not in ("owner", "superadmin"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail={
                 "code": "FORBIDDEN_AUDIT_ACCESS",
                 "message": "Audit Log hanya dapat dilihat oleh Pemilik Toko (Owner) atau SuperAdmin.",
+            },
+        )
+    return ctx
+
+
+def require_superadmin(
+    ctx: CurrentUserContext = Depends(get_current_user),
+) -> CurrentUserContext:
+    """Ensure only platform SuperAdmin can access global admin endpoints."""
+    if ctx.role.code != "superadmin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "FORBIDDEN_SUPERADMIN_ONLY",
+                "message": "Akses ditolak. Halaman ini khusus untuk SuperAdmin KiosHub.",
             },
         )
     return ctx

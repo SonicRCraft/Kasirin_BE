@@ -1,6 +1,6 @@
-# Kasirin Backend (`Kasirin_BE`)
+# KiosHub Backend (`Kasirin_BE`)
 
-Backend API untuk platform **Kasirin** — Web SaaS Kasir (POS) & Manajemen Stok UMKM berbasis **FastAPI**, **PostgreSQL**, **MinIO S3**, dan **Alembic**.
+Backend API untuk platform **KiosHub** — Web SaaS Kasir (POS) & Manajemen Stok UMKM berbasis **FastAPI**, **PostgreSQL**, **MinIO S3**, dan **Alembic**.
 
 Repository: `https://github.com/SonicRCraft/Kasirin_BE.git`
 
@@ -127,7 +127,7 @@ Lalu sesuaikan nilai di `.env`:
 
 | Variabel | Contoh / Default | Keterangan |
 | :--- | :--- | :--- |
-| `APP_NAME` | `Kasirin API` | Nama aplikasi di Swagger/FastAPI |
+| `APP_NAME` | `KiosHub API` | Nama aplikasi di Swagger/FastAPI |
 | `API_V1_PREFIX` | `/api/v1` | Prefix URL endpoint API v1 |
 | `DATABASE_HOST` | `localhost` | Host server PostgreSQL |
 | `DATABASE_PORT` | `5432` | Port PostgreSQL |

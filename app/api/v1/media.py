@@ -1,4 +1,4 @@
-import hashlib
+﻿import hashlib
 import hmac
 import time
 
@@ -16,7 +16,7 @@ def _verify_signature(object_key: str, exp: int | None, sig: str | None) -> bool
     if exp < int(time.time()):
         return False
     msg = f"{object_key}:{exp}".encode("utf-8")
-    expected = hmac.new(settings.JWT_SECRET_KEY.encode("utf-8"), msg, hashlib.sha256).hexdigest()
+    expected = hmac.new(settings.effective_media_secret.encode("utf-8"), msg, hashlib.sha256).hexdigest()
     return hmac.compare_digest(expected, sig)
 
 
@@ -32,9 +32,10 @@ def read_media_object(
 
     parts = key.split("/")
     category = parts[1] if len(parts) > 1 else ""
+    is_private = category in ("receipts", "invoices")
 
     # Private prefixes require HMAC signature
-    if category in ("receipts", "invoices"):
+    if is_private:
         if not _verify_signature(key, exp, sig):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -46,7 +47,9 @@ def read_media_object(
     except Exception:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Objek tidak ditemukan.")
 
-    headers = {"Cache-Control": "public, max-age=3600"}
+    headers = {
+        "Cache-Control": "private, no-store, max-age=0" if is_private else "public, max-age=3600",
+    }
     if key.endswith(".pdf"):
         filename = parts[-1]
         headers["Content-Disposition"] = f'inline; filename="{filename}"'

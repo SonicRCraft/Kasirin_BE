@@ -7,6 +7,12 @@
 *.p12
 *.pfx
 *.jks
+*.kubeconfig
+kubeconfig*
+k3s.yaml
+*secret*.yaml
+!*secret.example.yaml
+_smoke_*.py
 
 # Python
 __pycache__/

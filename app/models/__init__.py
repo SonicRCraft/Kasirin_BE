@@ -9,6 +9,7 @@ from app.models.inventory import (
     Supplier,
 )
 from app.models.pos import Category, Product, Transaction, TransactionItem
+from app.models.shift_kasbon import CashierShift, KasbonPayment, KasbonRecord
 from app.models.subscription import (
     SubscriptionInvoice,
     SubscriptionPlan,
@@ -38,4 +39,7 @@ __all__ = [
     "PurchaseOrderItem",
     "StockAlert",
     "AuditLog",
+    "CashierShift",
+    "KasbonRecord",
+    "KasbonPayment",
 ]

@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 import re
 import secrets
 import uuid
@@ -18,7 +19,7 @@ from app.core.security import (
 )
 from app.models.auth import Permission, RefreshToken, Role, RolePermission, Tenant, User
 from app.models.pos import Category
-from app.models.subscription import SubscriptionPlan, TenantSubscription
+from app.models.subscription import SubscriptionInvoice, SubscriptionPlan, TenantAddon, TenantSubscription
 from app.schemas.auth import (
     AuthResponse,
     LoginRequest,
@@ -31,6 +32,36 @@ from app.schemas.auth import (
 )
 from app.services.audit_service import record_audit_log
 from app.services.seed import ROLE_PERMISSION_MAP, seed_core_data
+
+USERNAME_PATTERN = re.compile(r"^[a-zA-Z0-9._-]{3,50}$")
+SUBDOMAIN_PATTERN = re.compile(r"^[a-z0-9]([a-z0-9-]{1,30}[a-z0-9])?$")
+RESERVED_SUBDOMAINS = {
+    "www", "app", "api", "admin", "superadmin", "root", "staging", "dev", "test", "demo",
+    "sandbox", "mail", "smtp", "imap", "pop", "ftp", "cdn", "s3", "minio", "assets",
+    "static", "media", "status", "docs", "help", "support", "billing", "pay", "invoice",
+    "auth", "login", "register", "oauth", "sso", "kioshub", "blog", "shop",
+}
+
+
+def validate_custom_subdomain(
+    db: Session,
+    raw_slug: str,
+    exclude_tenant_id: uuid.UUID | None = None,
+) -> tuple[str, str | None]:
+    clean = raw_slug.strip().lower()
+    if len(clean) < 3 or len(clean) > 32:
+        return clean, "Subdomain harus terdiri dari 3–32 karakter."
+    if "--" in clean or not SUBDOMAIN_PATTERN.match(clean):
+        return clean, "Subdomain hanya boleh berisi huruf kecil, angka, dan tanda hubung (-) tanpa spasi atau simbol khusus."
+    if clean in RESERVED_SUBDOMAINS:
+        return clean, f"Subdomain '{clean}' dicadangkan oleh sistem dan tidak dapat digunakan."
+    stmt = select(Tenant.id).where(Tenant.slug == clean)
+    if exclude_tenant_id is not None:
+        stmt = stmt.where(Tenant.id != exclude_tenant_id)
+    exists = db.execute(stmt).first()
+    if exists:
+        return clean, f"Subdomain '{clean}.kioshub.id' sudah digunakan oleh toko lain."
+    return clean, None
 
 
 def _slugify(name: str) -> str:
@@ -64,6 +95,26 @@ def build_me_response(
     subscription: TenantSubscription,
     plan: SubscriptionPlan,
 ) -> MeResponse:
+    pending_invoice_id: uuid.UUID | None = None
+    pending_invoice_number: str | None = None
+    pending_amount: float | None = None
+
+    if subscription.status == "pending_payment":
+        inv = db.execute(
+            select(SubscriptionInvoice)
+            .where(
+                SubscriptionInvoice.tenant_id == tenant.id,
+                SubscriptionInvoice.subscription_id == subscription.id,
+                SubscriptionInvoice.status == "unpaid",
+            )
+            .order_by(SubscriptionInvoice.created_at.desc())
+            .limit(1)
+        ).scalar_one_or_none()
+        if inv:
+            pending_invoice_id = inv.id
+            pending_invoice_number = inv.invoice_number
+            pending_amount = float(inv.amount)
+
     return MeResponse(
         user=UserSummary(
             id=user.id,
@@ -99,6 +150,9 @@ def build_me_response(
         ),
         subscription_status=subscription.status,
         subscription_ends_at=subscription.ends_at,
+        pending_invoice_id=pending_invoice_id,
+        pending_invoice_number=pending_invoice_number,
+        pending_amount=pending_amount,
     )
 
 
@@ -149,22 +203,77 @@ def register_tenant(
     if not plan:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail={"code": "PLAN_NOT_FOUND", "message": "Paket langganan tidak ditemukan."},
+            detail={"code": "PLAN_NOT_FOUND", "message": "Paket langganan tidak ditemukan. Silakan pilih paket di halaman harga KiosHub."},
+        )
+
+    if payload.registration_mode == "trial" and payload.extra_users > 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "code": "TRIAL_NO_ADDON",
+                "message": "Tambahan slot user (Add User) tidak tersedia pada Free Trial. Pilih Paket Reguler atau Premium untuk menambahkan slot user.",
+            },
+        )
+
+    if payload.plan_code == "premium" and payload.registration_mode == "trial":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "code": "TRIAL_ONLY_FOR_REGULAR",
+                "message": "Uji coba gratis 14 hari hanya tersedia untuk Paket Reguler (Biasa). Untuk Paket Premium, silakan pilih pembelian paket langsung.",
+            },
+        )
+
+    clean_username = payload.username.strip().lower()
+    clean_email = payload.email.strip().lower()
+
+    if not USERNAME_PATTERN.match(clean_username):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "code": "INVALID_USERNAME",
+                "message": "Username hanya boleh berisi huruf, angka, titik (.), garis bawah (_), atau tanda hubung (-) sepanjang 3–50 karakter tanpa spasi.",
+            },
         )
 
     existing_email = db.execute(
         select(User.id).where(
-            User.email == payload.email.lower(),
+            User.email == clean_email,
             User.deleted_at.is_(None),
         )
     ).first()
     if existing_email:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail={"code": "EMAIL_ALREADY_REGISTERED", "message": "Email sudah terdaftar pada toko lain."},
+            detail={
+                "code": "EMAIL_ALREADY_REGISTERED",
+                "message": f"Email '{clean_email}' sudah terdaftar pada toko lain. Gunakan email lain atau langsung masuk ke WebKasir.",
+            },
         )
 
-    slug = _unique_slug(db, payload.tenant_name)
+    existing_username = db.execute(
+        select(User.id).where(
+            User.username == clean_username,
+            User.deleted_at.is_(None),
+        )
+    ).first()
+    if existing_username:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "USERNAME_ALREADY_REGISTERED",
+                "message": f"Username '{clean_username}' sudah digunakan oleh pengguna lain. Silakan pilih username yang berbeda.",
+            },
+        )
+
+    if payload.subdomain and payload.subdomain.strip():
+        slug, sub_err = validate_custom_subdomain(db, payload.subdomain)
+        if sub_err:
+            code = "SUBDOMAIN_TAKEN" if "sudah digunakan" in sub_err else "INVALID_SUBDOMAIN"
+            st = status.HTTP_409_CONFLICT if code == "SUBDOMAIN_TAKEN" else status.HTTP_422_UNPROCESSABLE_ENTITY
+            raise HTTPException(status_code=st, detail={"code": code, "message": sub_err})
+    else:
+        slug = _unique_slug(db, payload.tenant_name)
     tenant = Tenant(
         tenant_name=payload.tenant_name.strip(),
         slug=slug,
@@ -207,8 +316,8 @@ def register_tenant(
     user = User(
         tenant_id=tenant.id,
         role_id=owner_role.id,
-        username=payload.username.strip().lower(),
-        email=payload.email.strip().lower(),
+        username=clean_username,
+        email=clean_email,
         full_name=payload.full_name.strip(),
         password_hash=hash_password(payload.password),
         phone=payload.phone,
@@ -218,15 +327,53 @@ def register_tenant(
     db.add(user)
     db.flush()
 
-    subscription = TenantSubscription(
-        tenant_id=tenant.id,
-        plan_id=plan.id,
-        status="trialing",
-        starts_at=now,
-        ends_at=now + timedelta(days=14),
-        auto_renew=True,
-    )
-    db.add(subscription)
+    if payload.registration_mode == "paid":
+        subscription = TenantSubscription(
+            tenant_id=tenant.id,
+            plan_id=plan.id,
+            status="pending_payment",
+            starts_at=now,
+            ends_at=now,
+            auto_renew=True,
+        )
+        db.add(subscription)
+        db.flush()
+        addon_unit = Decimal("15000.00")
+        total_amount = plan.monthly_price + (addon_unit * payload.extra_users)
+        db.add(
+            SubscriptionInvoice(
+                tenant_id=tenant.id,
+                subscription_id=subscription.id,
+                invoice_number=f"SUB-{now:%Y%m%d}-{secrets.token_hex(3).upper()}",
+                invoice_type="initial_plan",
+                amount=total_amount,
+                status="unpaid",
+            )
+        )
+        if payload.extra_users > 0:
+            db.add(
+                TenantAddon(
+                    tenant_id=tenant.id,
+                    addon_type="extra_user",
+                    quantity=payload.extra_users,
+                    unit_price=addon_unit,
+                    status="pending",
+                    starts_at=now,
+                    expires_at=now,
+                )
+            )
+        summary_mode = f"menunggu pembayaran (+{payload.extra_users} user)" if payload.extra_users else "menunggu pembayaran"
+    else:
+        subscription = TenantSubscription(
+            tenant_id=tenant.id,
+            plan_id=plan.id,
+            status="trialing",
+            starts_at=now,
+            ends_at=now + timedelta(days=14),
+            auto_renew=True,
+        )
+        db.add(subscription)
+        summary_mode = "trial 14 hari"
 
     for cat_name in ["Sembako", "Minuman", "Makanan Ringan", "Kebutuhan Rumah"]:
         db.add(Category(tenant_id=tenant.id, category_name=cat_name))
@@ -242,7 +389,7 @@ def register_tenant(
         module="auth",
         entity_type="tenant",
         entity_id=tenant.id,
-        summary=f"Mendaftarkan toko baru '{tenant.tenant_name}' ({plan.name})",
+        summary=f"Mendaftarkan toko baru '{tenant.tenant_name}' ({plan.name} - {summary_mode})",
         ip_address=ip_address,
     )
 
@@ -302,7 +449,31 @@ def login_user(
             detail={"code": "ACCOUNT_INACTIVE", "message": "Akun atau toko Anda tidak aktif."},
         )
 
-    user.last_login_at = datetime.now(timezone.utc)
+    subscription, plan = get_tenant_subscription_and_plan(db, tenant.id)
+    now = datetime.now(timezone.utc)
+    if subscription.status == "pending_payment":
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail={
+                "code": "PAYMENT_REQUIRED",
+                "message": "Toko Anda belum menyelesaikan pembayaran paket. Selesaikan pembayaran terlebih dahulu di halaman pendaftaran KiosHub sebelum masuk ke aplikasi.",
+            },
+        )
+    ends_at = (
+        subscription.ends_at
+        if subscription.ends_at.tzinfo
+        else subscription.ends_at.replace(tzinfo=timezone.utc)
+    )
+    if (subscription.status not in ("trialing", "active") or ends_at <= now) and role.code != "owner":
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail={
+                "code": "SUBSCRIPTION_EXPIRED",
+                "message": "Masa aktif paket toko telah berakhir. Hubungi Pemilik Toko untuk memperpanjang paket.",
+            },
+        )
+
+    user.last_login_at = now
     tokens = _issue_token_pair(db, user, role.code, device_info=device_info)
     db.commit()
 
@@ -313,7 +484,6 @@ def login_user(
             .where(RolePermission.role_id == role.id)
         ).scalars().all()
     )
-    subscription, plan = get_tenant_subscription_and_plan(db, tenant.id)
     me = build_me_response(db, user, tenant, role, perm_codes, subscription, plan)
     return AuthResponse(tokens=tokens, me=me)
 
@@ -383,7 +553,7 @@ def logout_user(db: Session, raw_refresh_token: str | None, ip_address: str | No
                 actor_role=r.code,
                 action="auth.logout",
                 module="auth",
-                summary=f"{u.full_name} keluar dari sesi Kasirin",
+                summary=f"{u.full_name} keluar dari sesi KiosHub",
                 ip_address=ip_address,
             )
         db.commit()

@@ -8,7 +8,7 @@ from app.core.config import settings
 
 
 class MinioStorageService:
-    """Wrapper around MinIO S3 SDK for Kasirin object storage."""
+    """Wrapper around MinIO S3 SDK for KiosHub object storage."""
 
     def __init__(self) -> None:
         self.client = Minio(

@@ -1,4 +1,4 @@
-"""End-to-end verification script for Kasirin Phase 2 (EOQ/ROP, PO, Opname, Audit Log, Role Rules)."""
+"""End-to-end verification script for KiosHub Phase 2 (EOQ/ROP, PO, Opname, Audit Log, Role Rules)."""
 
 from pathlib import Path
 import sys
@@ -19,7 +19,7 @@ from app.models.auth import Tenant  # noqa: E402
 
 def main() -> None:
     suffix = uuid.uuid4().hex[:6]
-    owner_email = f"owner2_{suffix}@kasirin-test.id"
+    owner_email = f"owner2_{suffix}@kioshub-test.id"
     created_tenant_id: str | None = None
     minio_keys_to_clean: list[str] = []
 
@@ -54,7 +54,7 @@ def main() -> None:
                 "/api/v1/users",
                 json={
                     "username": f"gudang_fail_{suffix}",
-                    "email": f"gudang_fail_{suffix}@kasirin-test.id",
+                    "email": f"gudang_fail_{suffix}@kioshub-test.id",
                     "full_name": "Staff Gagal",
                     "password": "password123",
                     "role_code": "admin_gudang",
@@ -82,8 +82,8 @@ def main() -> None:
             assert "admin_gudang" in [role["code"] for role in r_roles_prem.json()]
 
             # Create Kasir & Admin Gudang
-            kasir_email = f"kasir2_{suffix}@kasirin-test.id"
-            gudang_email = f"gudang2_{suffix}@kasirin-test.id"
+            kasir_email = f"kasir2_{suffix}@kioshub-test.id"
+            gudang_email = f"gudang2_{suffix}@kioshub-test.id"
             r_k = client.post(
                 "/api/v1/users",
                 json={

@@ -10,6 +10,9 @@ from app.models.audit import AuditLog
 def extract_client_ip(request: Request | None) -> str | None:
     if request is None:
         return None
+    cf_ip = request.headers.get("cf-connecting-ip")
+    if cf_ip:
+        return cf_ip.strip()[:64]
     fwd = request.headers.get("x-forwarded-for")
     if fwd:
         return fwd.split(",")[0].strip()[:64]

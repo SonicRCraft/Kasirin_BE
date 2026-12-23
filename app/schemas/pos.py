@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 import uuid
@@ -76,9 +76,12 @@ class CheckoutRequest(BaseModel):
     items: list[CheckoutItemInput] = Field(min_length=1)
     discount_amount: Decimal = Field(default=Decimal("0"), ge=0)
     tax_amount: Decimal = Field(default=Decimal("0"), ge=0)
-    payment_method: Literal["cash", "qris", "transfer"] = "cash"
+    payment_method: Literal["cash", "qris", "transfer", "kasbon"] = "cash"
     amount_paid: Decimal = Field(ge=0)
     notes: str | None = None
+    customer_name: str | None = Field(default=None, max_length=140)
+    customer_phone: str | None = Field(default=None, max_length=30)
+    due_date: date | None = None
     client_tx_id: str | None = Field(default=None, max_length=80)
     transacted_at: datetime | None = None
 
@@ -104,6 +107,7 @@ class TransactionResponse(BaseModel):
     client_tx_id: str | None = None
     cashier_id: uuid.UUID
     cashier_name: str
+    shift_id: uuid.UUID | None = None
     subtotal: float
     discount_amount: float
     tax_amount: float
