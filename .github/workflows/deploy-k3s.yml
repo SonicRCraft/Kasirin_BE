@@ -60,7 +60,6 @@ jobs:
 
   deploy-k3s:
     needs: ci-build-push
-    if: vars.ENABLE_K3S_DEPLOY == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: [self-hosted, vm-k3s]
     steps:
       - name: Checkout repository
